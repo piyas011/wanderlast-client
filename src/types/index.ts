@@ -1,12 +1,21 @@
-export interface Destination {
+export type Destination = {
+  _id?: string;
   name: string;
+  country: string;
   location: string;
-  description: string;
-  price: string;
+  imageUrl: string;
+  badge: string;
   rating: number;
-  image: string;
-  badge?: string;
-}
+  reviewCount: number;
+  duration: string;
+  overview: string;
+  highlights: string[];
+  price: number;
+  priceUnit: string;
+  availableDate: string;
+  includedFacilities: string[];
+};
+export type Destinations = Destination[];
 
 export interface Testimonial {
   name: string;

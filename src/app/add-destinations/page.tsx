@@ -1,62 +1,78 @@
-"use client"
+"use client";
 
-import { useState } from "react"
-import { useForm } from "react-hook-form"
-import { zodResolver } from "@hookform/resolvers/zod"
-import { z } from "zod"
-import { Plus, X, CheckCircle } from "lucide-react"
+import { useState } from "react";
+import { useForm, useFieldArray } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { Plus, X, CheckCircle, Trash2 } from "lucide-react";
 
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/utils";
 
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select"
-import { Card, CardContent } from "@/components/ui/card"
-import { Separator } from "@/components/ui/separator"
+} from "@/components/ui/select";
+import { Card, CardContent } from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
 
-const packageFormSchema = z.object({
-  destinationName: z.string().min(1, "Destination name is required"),
+// Form validation schema
+const destinationSchema = z.object({
+  name: z.string().min(1, "Destination name is required"),
   country: z.string().min(1, "Country is required"),
-  category: z.string().min(1, "Please select a category"),
-  price: z
-    .string()
-    .min(1, "Price is required")
-    .refine((val) => !isNaN(Number(val)), {
-      message: "Please enter a valid price",
-    })
-    .refine((val) => Number(val) >= 1, {
-      message: "Price must be at least 1",
-    }),
+  location: z.string().min(1, "Location is required"),
+  imageUrl: z.string().url("Enter a valid image URL"),
+  badge: z.string().min(1, "Please select a badge"),
+  rating: z.coerce.number().min(0).max(5),
+  reviewCount: z.coerce.number().min(0),
   duration: z.string().min(1, "Duration is required"),
-  departureDate: z.string().min(1, "Departure date is required"),
-  imageUrl: z
-    .string()
-    .min(1, "Image URL is required")
-    .url("Please enter a valid URL"),
-  description: z.string().min(1, "Description is required"),
-})
+  overview: z.string().min(1, "Overview is required"),
+  highlights: z
+    .array(
+      z.object({
+        value: z.string().min(1, "Highlight cannot be empty"),
+      }),
+    )
+    .min(1, "Add at least one highlight"),
+  price: z.coerce.number().min(1, "Price must be greater than 0"),
+  priceUnit: z.string().min(1, "Price unit is required"),
+  availableDate: z.string().min(1, "Available date is required"),
+  includedFacilities: z
+    .array(
+      z.object({
+        value: z.string().min(1, "Facility cannot be empty"),
+      }),
+    )
+    .min(1, "Add at least one facility"),
+});
 
-type PackageFormValues = z.infer<typeof packageFormSchema>
+type DestinationFormValues = z.infer<typeof destinationSchema>;
 
-const defaultValues: PackageFormValues = {
-  destinationName: "",
+// Default form values
+const defaultValues: DestinationFormValues = {
+  name: "",
   country: "",
-  category: "",
-  price: "",
-  duration: "",
-  departureDate: "",
+  location: "",
   imageUrl: "",
-  description: "",
-}
+  badge: "",
+  rating: 0,
+  reviewCount: 0,
+  duration: "",
+  overview: "",
+  highlights: [{ value: "" }],
+  price: 0,
+  priceUnit: "per person",
+  availableDate: "",
+  includedFacilities: [{ value: "" }],
+};
 
+// Reusable form field
 function FormField({
   id,
   label,
@@ -64,81 +80,147 @@ function FormField({
   error,
   className,
 }: {
-  id?: string
-  label: string
-  children: React.ReactNode
-  error?: string
-  className?: string
+  id?: string;
+  label: string;
+  children: React.ReactNode;
+  error?: string;
+  className?: string;
 }) {
   return (
     <div className={cn("flex flex-col gap-2", className)}>
-      <Label htmlFor={id} className="text-xs text-muted-foreground font-medium leading-none">
-        {label}
-      </Label>
-      <div className="relative">{children}</div>
+      <Label htmlFor={id}>{label}</Label>
+      {children}
       {error && <p className="text-xs text-destructive">{error}</p>}
     </div>
-  )
+  );
 }
 
 export default function AddDestinationsPage() {
-  const [success, setSuccess] = useState(false)
+  const [success, setSuccess] = useState(false);
 
-  const form = useForm<PackageFormValues>({
-    resolver: zodResolver(packageFormSchema),
+  const form = useForm<
+    z.input<typeof destinationSchema>,
+    unknown,
+    DestinationFormValues
+  >({
+    resolver: zodResolver(destinationSchema),
     defaultValues,
-  })
+  });
 
-  const { register, handleSubmit, formState } = form
-  const { errors, isSubmitting } = formState
+  const {
+    register,
+    handleSubmit,
+    control,
+    setValue,
+    watch,
+    reset,
+    formState: { errors, isSubmitting },
+  } = form;
 
-  const onSubmit = async () => {
-    setSuccess(false)
+  // Dynamic highlights fields
+  const {
+    fields: highlightFields,
+    append: addHighlight,
+    remove: removeHighlight,
+  } = useFieldArray({
+    control,
+    name: "highlights",
+  });
+
+  // Dynamic facilities fields
+  const {
+    fields: facilityFields,
+    append: addFacility,
+    remove: removeFacility,
+  } = useFieldArray({
+    control,
+    name: "includedFacilities",
+  });
+
+  // Submit form
+  const onSubmit = async (values: DestinationFormValues) => {
+    setSuccess(false);
+
+    // Convert array objects into string arrays
+    const destinationData = {
+      ...values,
+      highlights: values.highlights.map((item) => item.value),
+      includedFacilities: values.includedFacilities.map((item) => item.value),
+    };
+
+    console.log("Destination Data:", destinationData);
+
     try {
-      // Simulate an API request to create the travel package.
-      await new Promise((resolve) => setTimeout(resolve, 1500))
-      // TODO: POST `values` to your API endpoint here.
-      setSuccess(true)
-      form.reset()
-    } finally {
-      // `isSubmitting` is reset automatically by react-hook-form.
+      // এখানে পরবর্তীতে API POST request যুক্ত করবে
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+
+      setSuccess(true);
+      reset();
+    } catch (error) {
+      console.error("Failed to add destination:", error);
     }
-  }
+  };
 
   const onCancel = () => {
-    form.reset()
-    setSuccess(false)
+    reset();
+    setSuccess(false);
+  };
+
+  if (success) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center text-center px-4">
+        <div className="mb-4 rounded-full bg-green-100 p-4 text-green-600">
+          <CheckCircle className="h-10 w-10" />
+        </div>
+
+        <h2 className="text-2xl font-bold">Destination Added!</h2>
+
+        <p className="mt-2 text-muted-foreground">
+          Destination has been created successfully.
+        </p>
+
+        <Button onClick={onCancel} className="mt-6">
+          <Plus className="mr-2 h-4 w-4" />
+          Add Another Destination
+        </Button>
+      </div>
+    );
   }
 
   return (
-    <div className="min-h-screen bg-white pt-16 pb-8 px-4 sm:px-6 lg:px-8">
-      {!success ? (
-        <>
-          <h1 className="mb-2 text-2xl font-bold text-foreground tracking-tight sm:text-3xl">
-            Add New Travel Package
+    <div className="min-h-screen bg-background px-4 py-10 sm:px-6">
+      <div className="mx-auto max-w-4xl">
+        <div className="mb-8">
+          <h1 className="text-2xl font-bold sm:text-3xl">
+            Add New Destination
           </h1>
-          <p className="mb-8 max-w-2xl text-sm text-muted-foreground">
-            Create and publish a new travel package for your customers.
-          </p>
 
-          <div className="max-w-2xl mx-auto">
-            <Card className="shadow-sm">
-              <CardContent className="p-6 sm:p-8">
-                <form
-                  onSubmit={handleSubmit(onSubmit)}
-                  className="grid grid-cols-1 gap-y-5 sm:grid-cols-2 sm:gap-x-6 sm:gap-y-6"
-                >
+          <p className="mt-2 text-sm text-muted-foreground">
+            Add all the information about your travel destination.
+          </p>
+        </div>
+
+        <Card>
+          <CardContent className="p-5 sm:p-8">
+            <form
+              id="destination-form"
+              onSubmit={handleSubmit(onSubmit)}
+              className="space-y-8"
+            >
+              {/* Basic Information */}
+              <section className="space-y-5">
+                <h2 className="text-lg font-semibold">Basic Information</h2>
+
+                <div className="grid gap-5 sm:grid-cols-2">
                   <FormField
-                    id="destinationName"
+                    id="name"
                     label="Destination Name"
-                    error={errors.destinationName?.message}
-                    className="sm:col-span-2"
+                    error={errors.name?.message}
                   >
                     <Input
-                      id="destinationName"
+                      id="name"
                       placeholder="Bali Paradise"
-                      {...register("destinationName")}
-                      className="bg-muted"
+                      {...register("name")}
                     />
                   </FormField>
 
@@ -151,78 +233,87 @@ export default function AddDestinationsPage() {
                       id="country"
                       placeholder="Indonesia"
                       {...register("country")}
-                      className="bg-muted"
                     />
                   </FormField>
 
                   <FormField
-                    id="category"
-                    label="Category"
-                    error={errors.category?.message}
+                    id="location"
+                    label="Location"
+                    error={errors.location?.message}
+                  >
+                    <Input
+                      id="location"
+                      placeholder="Ubud, Bali"
+                      {...register("location")}
+                    />
+                  </FormField>
+
+                  <FormField
+                    id="badge"
+                    label="Destination Badge"
+                    error={errors.badge?.message}
                   >
                     <Select
-                      onValueChange={(val) =>
-                        form.setValue("category", val ?? "")
+                      value={watch("badge")}
+                      onValueChange={(value) =>
+                        setValue("badge", value ?? "", {
+                          shouldValidate: true,
+                        })
                       }
-                      value={form.getValues("category")}
                     >
-                      <SelectTrigger id="category" className="bg-muted">
-                        <SelectValue>Select a category</SelectValue>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select badge" />
                       </SelectTrigger>
+
                       <SelectContent>
-                        <SelectItem value="Beach">Beach</SelectItem>
-                        <SelectItem value="Mountain">Mountain</SelectItem>
-                        <SelectItem value="Adventure">Adventure</SelectItem>
-                        <SelectItem value="Cultural">Cultural</SelectItem>
-                        <SelectItem value="City Tour">City Tour</SelectItem>
-                        <SelectItem value="Wildlife">Wildlife</SelectItem>
-                        <SelectItem value="Historical">Historical</SelectItem>
+                        <SelectItem value="Popular">Popular</SelectItem>
+                        <SelectItem value="Featured">Featured</SelectItem>
+                        <SelectItem value="Best Seller">Best Seller</SelectItem>
+                        <SelectItem value="Trending">Trending</SelectItem>
+                        <SelectItem value="Hot Deal">Hot Deal</SelectItem>
                       </SelectContent>
                     </Select>
                   </FormField>
 
                   <FormField
-                    id="price"
-                    label="Price (USD)"
-                    error={errors.price?.message}
+                    id="rating"
+                    label="Rating (0 - 5)"
+                    error={errors.rating?.message}
                   >
                     <Input
-                      id="price"
+                      id="rating"
                       type="number"
-                      min={1}
-                      placeholder="e.g. 1299"
-                      {...register("price")}
-                      className="bg-muted"
+                      step="0.1"
+                      min="0"
+                      max="5"
+                      {...register("rating")}
                     />
                   </FormField>
 
                   <FormField
-                    id="duration"
-                    label="Duration"
-                    error={errors.duration?.message}
+                    id="reviewCount"
+                    label="Review Count"
+                    error={errors.reviewCount?.message}
                   >
                     <Input
-                      id="duration"
-                      placeholder="e.g. 7 Days/5 Nights"
-                      {...register("duration")}
-                      className="bg-muted"
+                      id="reviewCount"
+                      type="number"
+                      min="0"
+                      {...register("reviewCount")}
                     />
                   </FormField>
+                </div>
+              </section>
 
-                  <FormField
-                    id="departureDate"
-                    label="Departure Date"
-                    error={errors.departureDate?.message}
-                    className="sm:col-span-2"
-                  >
-                    <Input
-                      id="departureDate"
-                      type="date"
-                      {...register("departureDate")}
-                      className="bg-muted"
-                    />
-                  </FormField>
+              <Separator />
 
+              {/* Image and Travel Details */}
+              <section className="space-y-5">
+                <h2 className="text-lg font-semibold">
+                  Image & Travel Details
+                </h2>
+
+                <div className="grid gap-5 sm:grid-cols-2">
                   <FormField
                     id="imageUrl"
                     label="Image URL"
@@ -234,77 +325,212 @@ export default function AddDestinationsPage() {
                       type="url"
                       placeholder="https://example.com/image.jpg"
                       {...register("imageUrl")}
-                      className="bg-muted"
                     />
                   </FormField>
 
                   <FormField
-                    id="description"
-                    label="Description"
-                    error={errors.description?.message}
-                    className="sm:col-span-2"
+                    id="duration"
+                    label="Duration"
+                    error={errors.duration?.message}
                   >
-                    <Textarea
-                      id="description"
-                      placeholder="Describe the travel experience..."
-                      {...register("description")}
-                      className="bg-muted min-h-[140px]"
+                    <Input
+                      id="duration"
+                      placeholder="7 Days / 6 Nights"
+                      {...register("duration")}
                     />
                   </FormField>
-                </form>
 
-                <Separator className="my-6" />
+                  <FormField
+                    id="availableDate"
+                    label="Available Date"
+                    error={errors.availableDate?.message}
+                  >
+                    <Input
+                      id="availableDate"
+                      type="date"
+                      {...register("availableDate")}
+                    />
+                  </FormField>
+                </div>
+              </section>
 
-                <div className="flex justify-end gap-3 pt-2">
+              <Separator />
+
+              {/* Price Information */}
+              <section className="space-y-5">
+                <h2 className="text-lg font-semibold">Price Information</h2>
+
+                <div className="grid gap-5 sm:grid-cols-2">
+                  <FormField
+                    id="price"
+                    label="Price"
+                    error={errors.price?.message}
+                  >
+                    <Input
+                      id="price"
+                      type="number"
+                      min="1"
+                      placeholder="1299"
+                      {...register("price")}
+                    />
+                  </FormField>
+
+                  <FormField
+                    id="priceUnit"
+                    label="Price Unit"
+                    error={errors.priceUnit?.message}
+                  >
+                    <Input
+                      id="priceUnit"
+                      placeholder="per person"
+                      {...register("priceUnit")}
+                    />
+                  </FormField>
+                </div>
+              </section>
+
+              <Separator />
+
+              {/* Overview */}
+              <section className="space-y-5">
+                <h2 className="text-lg font-semibold">Destination Overview</h2>
+
+                <FormField
+                  id="overview"
+                  label="Overview"
+                  error={errors.overview?.message}
+                >
+                  <Textarea
+                    id="overview"
+                    rows={5}
+                    placeholder="Write about this destination..."
+                    {...register("overview")}
+                  />
+                </FormField>
+              </section>
+
+              <Separator />
+
+              {/* Highlights */}
+              <section className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-lg font-semibold">Highlights</h2>
+                    <p className="text-sm text-muted-foreground">
+                      Add destination highlights.
+                    </p>
+                  </div>
+
                   <Button
                     type="button"
-                    onClick={onCancel}
-                    className="border-destructive text-destructive hover:bg-destructive/10"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => addHighlight({ value: "" })}
                   >
-                    <X className="mr-2 h-4 w-4" /> Cancel
-                  </Button>
-                  <Button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="bg-cyan-600 text-white hover:bg-cyan-700"
-                  >
-                    {isSubmitting ? (
-                      <span className="flex items-center gap-2">
-                        <Plus className="mr-2 h-4 w-4 animate-spin" />
-                        Adding...
-                      </span>
-                    ) : (
-                      <>
-                        <Plus className="mr-2 h-4 w-4" />
-                        Add Travel Package
-                      </>
-                    )}
+                    <Plus className="mr-1 h-4 w-4" />
+                    Add
                   </Button>
                 </div>
-              </CardContent>
-            </Card>
-          </div>
-        </>
-      ) : (
-        <div className="max-w-2xl mx-auto flex flex-col items-center justify-center text-center py-20">
-          <div className="mb-4 p-3 rounded-full bg-green-100 text-green-600">
-            <CheckCircle className="h-8 w-8" />
-          </div>
-          <h2 className="mb-2 text-xl font-bold text-foreground">
-            Package Added
-          </h2>
-          <p className="mb-6 text-muted-foreground">
-            Your travel package has been created successfully.
-          </p>
-          <Button
-            type="button"
-            onClick={onCancel}
-            className="bg-cyan-600 text-white hover:bg-cyan-700"
-          >
-            Add Another Package
-          </Button>
-        </div>
-      )}
+
+                {highlightFields.map((field, index) => (
+                  <div key={field.id} className="flex gap-2">
+                    <Input
+                      placeholder={`Highlight ${index + 1}`}
+                      {...register(`highlights.${index}.value`)}
+                    />
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      disabled={highlightFields.length === 1}
+                      onClick={() => removeHighlight(index)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ))}
+
+                {errors.highlights?.root?.message && (
+                  <p className="text-xs text-destructive">
+                    {errors.highlights.root.message}
+                  </p>
+                )}
+              </section>
+
+              <Separator />
+
+              {/* Included Facilities */}
+              <section className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-lg font-semibold">
+                      Included Facilities
+                    </h2>
+                    <p className="text-sm text-muted-foreground">
+                      Add facilities included in the package.
+                    </p>
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => addFacility({ value: "" })}
+                  >
+                    <Plus className="mr-1 h-4 w-4" />
+                    Add
+                  </Button>
+                </div>
+
+                {facilityFields.map((field, index) => (
+                  <div key={field.id} className="flex gap-2">
+                    <Input
+                      placeholder={`Facility ${index + 1}`}
+                      {...register(`includedFacilities.${index}.value`)}
+                    />
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      disabled={facilityFields.length === 1}
+                      onClick={() => removeFacility(index)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ))}
+
+                {errors.includedFacilities?.root?.message && (
+                  <p className="text-xs text-destructive">
+                    {errors.includedFacilities.root.message}
+                  </p>
+                )}
+              </section>
+            </form>
+
+            <Separator className="my-6" />
+
+            {/* Form Actions */}
+            <div className="flex flex-wrap justify-end gap-3">
+              <Button type="button" variant="outline" onClick={onCancel}>
+                <X className="mr-2 h-4 w-4" />
+                Cancel
+              </Button>
+
+              <Button
+                type="submit"
+                form="destination-form"
+                disabled={isSubmitting}
+              >
+                <Plus className="mr-2 h-4 w-4" />
+                {isSubmitting ? "Adding..." : "Add Destination"}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
     </div>
-  )
+  );
 }
